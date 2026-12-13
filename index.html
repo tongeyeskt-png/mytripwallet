@@ -38,9 +38,10 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <!-- นำเข้า React.js แบบ Standalone -->
-    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- ล็อกเวอร์ชันไว้ กันไลบรารีอัปเดตเองแล้วแอปพัง -->
+    <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone@8.1.7/babel.min.js"></script>
 
     <style>
         /* ตกแต่ง Scrollbar ให้ดูเนียนตา */
@@ -72,6 +73,9 @@
 
         // --- ฟังก์ชันช่วยจัดรูปแบบเงิน ---
         const formatMoney = (num) => num.toLocaleString('th-TH', { style: 'currency', currency: 'THB', maximumFractionDigits: 0 });
+
+        // ข้อความของแต่ละแถว: แถวเก็บเงินมีชื่อเจ้าของนำหน้า
+        const rowLabel = (t, members) => t.type === 'in' ? [members.find(m => m.id === t.memberId)?.name, t.desc].filter(Boolean).join(' · ') : t.desc;
 
         // --- Components ---
 
@@ -181,9 +185,9 @@
         };
 
         // 2. หน้าฟอร์มทำรายการ (Transaction)
-        const TransactionForm = ({ transType, amount, setAmount, description, setDescription, selectedMember, setSelectedMember, members, handleTransaction, setView, editId }) => {
-            const isMemberRequired = ['borrow', 'return', 'advance', 'reimburse'].includes(transType);
-            
+        const TransactionForm = ({ transType, amount, setAmount, description, setDescription, selectedMember, setSelectedMember, members, handleTransaction, onClose, editId }) => {
+            const isMemberRequired = ['borrow', 'return', 'advance', 'reimburse', 'in'].includes(transType); // 'in' = แก้แถวเก็บเงิน เลือก/เปลี่ยนเจ้าของได้
+
             const getTitle = () => {
                 switch(transType) {
                     case 'collect_all': return { text: 'เก็บเงินกองกลาง', color: 'text-emerald-600', icon: <i className="fa-solid fa-wallet"></i> };
@@ -197,6 +201,8 @@
             }
 
             const info = getTitle();
+            // ยังกรอกไม่ครบ: ปุ่มบันทึกเป็นสีเทาและบอกว่าขาดอะไร (เงื่อนไขเดียวกับ handleTransaction)
+            const missing = !(parseFloat(amount) > 0) ? 'ใส่จำนวนเงินก่อน' : (isMemberRequired && !selectedMember) ? 'เลือกเพื่อนก่อน' : '';
 
             return (
                 <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm z-50 flex flex-col justify-end sm:justify-center p-0 sm:p-4">
@@ -205,14 +211,14 @@
                         <h3 className={`font-black text-2xl flex items-center gap-3 ${info.color}`}>
                             {info.icon} {editId ? 'แก้ไขรายการ' : info.text}
                         </h3>
-                        <button onClick={() => setView('dashboard')} className="text-gray-400 hover:text-gray-800 bg-gray-50 hover:bg-gray-100 w-10 h-10 flex items-center justify-center rounded-full transition-colors"><i className="fa-solid fa-xmark text-lg"></i></button>
+                        <button onClick={onClose} className="text-gray-400 hover:text-gray-800 bg-gray-50 hover:bg-gray-100 w-10 h-10 flex items-center justify-center rounded-full transition-colors"><i className="fa-solid fa-xmark text-lg"></i></button>
                     </div>
 
                     <div className="flex-1 overflow-y-auto pb-4 custom-scrollbar">
                         <div className="mb-8">
                             <div className="relative">
                                 <input 
-                                    type="number" value={amount} onChange={e => setAmount(e.target.value)}
+                                    type="number" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)}
                                     className="w-full text-6xl font-black text-gray-800 bg-transparent outline-none placeholder-gray-100 tracking-tighter"
                                     placeholder="0" autoFocus
                                 />
@@ -224,7 +230,7 @@
                         <div className="mb-8">
                             <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-4">
                                 {transType === 'advance' ? 'ใครจ่ายให้ก่อน?' : 
-                                transType === 'reimburse' ? 'คืนเงินให้ใคร?' : 'เลือกเพื่อนเลย'}
+                                transType === 'reimburse' ? 'คืนเงินให้ใคร?' : transType === 'in' ? 'เงินของใคร?' : 'เลือกเพื่อนเลย'}
                             </label>
                             <div className="flex flex-wrap gap-2">
                             {members.map(m => (
@@ -249,11 +255,13 @@
                         </div>
                     </div>
 
-                    <button 
-                        onClick={handleTransaction} 
-                        className={`w-full py-5 rounded-[2rem] font-bold text-xl shadow-xl active:scale-95 transition-all flex justify-center items-center gap-3 mt-4 shrink-0 ${editId ? 'bg-blue-600 text-white hover:bg-blue-700' : 'bg-gray-900 text-white hover:bg-black'}`}
+                    <button
+                        onClick={handleTransaction} disabled={!!missing}
+                        className={`w-full py-5 rounded-[2rem] font-bold text-xl shadow-xl active:scale-95 transition-all flex justify-center items-center gap-3 mt-4 shrink-0 ${missing ? 'bg-gray-200 text-gray-500 shadow-none' : editId ? 'bg-blue-600 text-white hover:bg-blue-700' : 'bg-gray-900 text-white hover:bg-black'}`}
                     >
-                        <i className="fa-solid fa-floppy-disk"></i> {editId ? 'บันทึกการแก้ไข' : 'บันทึกรายการ'}
+                        {missing
+                            ? <><i className="fa-solid fa-circle-info"></i> {missing}</>
+                            : <><i className="fa-solid fa-floppy-disk"></i> {editId ? 'บันทึกการแก้ไข' : 'บันทึกรายการ'}</>}
                     </button>
                 </div>
                 </div>
@@ -264,23 +272,24 @@
         const SummaryView = ({ transactions, members, totalPot, setView }) => {
             const expenseFromPot = transactions.filter(t => t.type === 'out' || t.type === 'expense').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
             const totalAdvance = transactions.filter(t => t.type === 'advance').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-            
-            const totalDebt = members.reduce((acc, m) => {
-                const borrowed = transactions.filter(t => t.type === 'borrow' && t.memberId === m.id).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-                const returned = transactions.filter(t => t.type === 'return' && t.memberId === m.id).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-                return acc + (borrowed - returned);
-            }, 0);
+            const potShort = totalPot < -0.5; // กองกลางติดลบ = มีคนควักจ่ายส่วนเกินแต่ยังไม่ได้บันทึก
+            // เงินเก็บที่ไม่มีเจ้าของ (แถวเก่าที่แอปรุ่นก่อนลบชื่อทิ้งตอนแก้ไข) ยังหารให้ใครไม่ได้
+            const noOwnerIn = transactions.filter(t => t.type === 'in' && !members.some(m => m.id === t.memberId)).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+            const unsettled = potShort || noOwnerIn > 0.5;
 
-            const virtualPot = totalPot + totalDebt - totalAdvance;
+            // ค่าใช้จ่ายทั้งทริป (จ่ายจากกองกลาง + เพื่อนออกให้ก่อน) หารเท่ากันทุกคน
             const memberCount = members.length > 0 ? members.length : 1;
-            const sharePerPerson = virtualPot / memberCount;
+            const sharePerPerson = (expenseFromPot + totalAdvance) / memberCount;
 
+            // ได้คืน = เงินที่จ่ายเข้ากองกลางจริง + ที่ออกให้ก่อน − ที่เบิกคืนไปแล้ว − ยืมแล้วยังไม่คืน − ส่วนที่ต้องหาร
             const memberBalances = members.map(m => {
+                const myIn = transactions.filter(t => t.type === 'in' && t.memberId === m.id).reduce((s, t) => s + (Number(t.amount) || 0), 0);
                 const myAdvance = transactions.filter(t => t.type === 'advance' && t.memberId === m.id).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+                const myReimbursed = transactions.filter(t => t.type === 'reimburse' && t.memberId === m.id).reduce((s, t) => s + (Number(t.amount) || 0), 0);
                 const myBorrowed = transactions.filter(t => t.type === 'borrow' && t.memberId === m.id).reduce((s, t) => s + (Number(t.amount) || 0), 0);
                 const myReturned = transactions.filter(t => t.type === 'return' && t.memberId === m.id).reduce((s, t) => s + (Number(t.amount) || 0), 0);
                 const myDebt = myBorrowed - myReturned;
-                const netReceive = sharePerPerson + myAdvance - myDebt;
+                const netReceive = myIn + myAdvance - myReimbursed - myDebt - sharePerPerson;
                 return { ...m, netReceive };
             });
 
@@ -317,7 +326,9 @@
         
             const copySummary = () => {
                 let txt = `📋 *สรุปเคลียร์ยอดทริป*\n`;
-                if(settlementPlan.length === 0) {
+                if (potShort) txt += `⚠️ กองกลางติดลบ ${formatMoney(-totalPot)} ยังบันทึกรายการไม่ครบ ยอดนี้ยังไม่ใช่ยอดสุดท้าย\n`;
+                if (noOwnerIn > 0.5) txt += `⚠️ มีเงินเก็บ ${formatMoney(noOwnerIn)} ที่ยังไม่ระบุว่าเป็นของใคร ยอดนี้ยังไม่ใช่ยอดสุดท้าย\n`;
+                if(settlementPlan.length === 0 && !unsettled) {
                     txt += `✅ เคลียร์หมดแล้วจ้า ไม่มียอดค้าง!`;
                 } else {
                     settlementPlan.forEach(p => {
@@ -350,7 +361,19 @@
                 <div className="flex-1 overflow-y-auto p-6 custom-scrollbar">
                     <div className="mb-8">
                         <h3 className="font-bold text-gray-800 mb-4 flex items-center gap-2"><i className="fa-solid fa-circle-check text-green-500"></i> แผนการโอนเงิน (Settlement)</h3>
-                        {settlementPlan.length === 0 ? (
+                        {potShort && (
+                            <div className="p-5 mb-3 bg-red-50 text-red-600 rounded-3xl border border-red-200 text-sm font-bold">
+                                <i className="fa-solid fa-triangle-exclamation"></i> กองกลางติดลบ {formatMoney(-totalPot)} แปลว่ามีคนควักเงินตัวเองจ่ายส่วนที่เกินไป แต่ยังไม่ได้บันทึก
+                                <p className="font-medium mt-2">วิธีแก้: แก้รายการ "จ่ายออก" ให้เหลือเท่าที่กองกลางมี แล้วบันทึกส่วนที่เกินเป็น "ออกให้ก่อน" ของคนที่ควักจ่าย</p>
+                            </div>
+                        )}
+                        {noOwnerIn > 0.5 && (
+                            <div className="p-5 mb-3 bg-red-50 text-red-600 rounded-3xl border border-red-200 text-sm font-bold">
+                                <i className="fa-solid fa-triangle-exclamation"></i> มีเงินเก็บเข้ากองกลาง {formatMoney(noOwnerIn)} ที่ไม่รู้ว่าเป็นของใคร ยอดด้านล่างยังไม่นับเงินก้อนนี้
+                                <p className="font-medium mt-2">วิธีแก้: ในหน้าหลัก กด ✏️ ที่แถว "เก็บเงินกองกลาง" ที่ไม่มีชื่อคนนำหน้า แล้วเลือกว่าเป็นเงินของใคร</p>
+                            </div>
+                        )}
+                        {settlementPlan.length === 0 && !unsettled ? (
                             <div className="p-10 text-center bg-white text-green-600 rounded-3xl border border-green-100 shadow-sm">
                                 <i className="fa-solid fa-check text-4xl mx-auto mb-4 opacity-50 block"></i>
                                 <p className="font-bold text-xl">เพอร์เฟกต์!</p>
@@ -512,23 +535,23 @@
                                 }`}>
                                     {['in', 'return'].includes(t.type) ? <i className="fa-solid fa-wallet text-lg"></i> : <i className="fa-solid fa-credit-card text-lg"></i>}
                                 </div>
-                                <div className="truncate pr-2">
-                                    <div className="font-bold text-gray-800 text-md truncate">{t.desc}</div>
+                                <div className="min-w-0 pr-1">
+                                    <div className="font-bold text-gray-800 text-md leading-snug line-clamp-2 break-words">{rowLabel(t, members)}</div>
                                     <div className="text-[10px] text-gray-400 font-medium mt-0.5">{new Date(t.timestamp).toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'})}</div>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                                <span className={`font-black text-sm whitespace-nowrap mr-2 ${
+                            <div className="flex items-center gap-2 shrink-0">
+                                <span className={`font-black text-sm whitespace-nowrap mr-1 ${
                                     ['in', 'return'].includes(t.type) ? 'text-emerald-600' : 
                                     ['advance', 'reimburse'].includes(t.type) ? 'text-violet-600' : 'text-rose-500'
                                 }`}>
                                     {['in', 'return', 'reimburse'].includes(t.type) ? '+' : '-'}{formatMoney(t.amount)}
                                 </span>
                                 {/* ปุ่มแก้ไขและลบ */}
-                                <button onClick={() => onEdit(t)} className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded-xl transition active:scale-90">
+                                <button onClick={() => onEdit(t)} className="w-10 h-10 flex items-center justify-center bg-gray-50 text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded-xl transition active:scale-90">
                                     <i className="fa-solid fa-pen text-sm"></i>
                                 </button>
-                                <button onClick={() => onDeleteTransaction(t.id)} className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition active:scale-90">
+                                <button onClick={() => onDeleteTransaction(t.id)} className="w-10 h-10 flex items-center justify-center bg-gray-50 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition active:scale-90">
                                     <i className="fa-solid fa-trash-can text-sm"></i>
                                 </button>
                             </div>
@@ -607,6 +630,12 @@
             };
 
             const removeMember = (id) => {
+                // คนที่มีรายการเงินแล้วห้ามลบ ไม่งั้นเงินของเขาจะถูกหารให้คนอื่นเงียบๆ
+                const name = members.find(m => m.id === id)?.name;
+                if (transactions.some(t => t.memberId === id)) {
+                    alert(`ลบ ${name} ไม่ได้ เพราะมีรายการเงินของ ${name} อยู่แล้ว\nถ้าจะลบจริง ให้ลบรายการของ ${name} ในหน้าหลักให้หมดก่อน`);
+                    return;
+                }
                 setMembers(members.filter(m => m.id !== id));
             };
 
@@ -622,23 +651,49 @@
             };
 
             const deleteTransaction = (id) => {
-                if(window.confirm('ลบรายการนี้ใช่ไหม?')) {
+                const t = transactions.find(t => t.id === id);
+                if(window.confirm(`ลบรายการนี้ใช่ไหม?\n\n${rowLabel(t, members)}  ${formatMoney(Number(t.amount) || 0)}`)) {
                     setTransactions(transactions.filter(t => t.id !== id));
                 }
             };
 
+            // ปิดฟอร์ม: ออกจากโหมดแก้ไขและล้างฟอร์มทุกครั้ง กันบันทึกทับรายการเก่า
+            const closeForm = () => {
+                setEditId(null); setAmount(''); setDescription(''); setSelectedMember(''); setView('dashboard');
+            };
+
+            // ปุ่ม/ปัดย้อนกลับ (Android, Safari): ปิดหน้าที่เปิดอยู่แล้วกลับหน้าหลัก แทนการออกจากแอป
+            useEffect(() => {
+                if (view === 'dashboard' || (view === 'setup' && members.length === 0)) return;
+                let backPressed = false;
+                window.history.pushState({ tripwallet: view }, '');
+                const onBack = () => { backPressed = true; closeForm(); };
+                window.addEventListener('popstate', onBack);
+                return () => {
+                    window.removeEventListener('popstate', onBack);
+                    if (!backPressed) window.history.back(); // ปิดด้วยปุ่มในแอป: ลบประวัติที่ใส่ไว้ออก ไม่ให้ต้องกดย้อนกลับหลายที
+                };
+            }, [view]);
+
+            const autoDesc = (type, memberId) => `${members.find(m => m.id === memberId)?.name} ${
+                type === 'borrow' ? 'ยืมเงิน' : type === 'return' ? 'คืนเงินยืม' : type === 'advance' ? 'สำรองจ่าย' : 'เบิกเงินคืน'
+            }`;
+
             const handleTransaction = () => {
                 if (!amount || parseFloat(amount) <= 0) return;
                 const val = parseFloat(amount);
-                
+                const isMemberType = ['borrow', 'return', 'advance', 'reimburse'].includes(transType);
+                const needsMember = isMemberType || transType === 'in';
+                if (needsMember && !selectedMember) return;
+                let next;
+
                 if (editId) {
-                    // อัปเดตข้อมูลเดิม
-                    const updated = transactions.map(t => t.id === editId ? { 
-                        ...t, amount: val, type: transType, desc: description,
-                        memberId: ['borrow', 'return', 'advance', 'reimburse'].includes(transType) ? parseInt(selectedMember) : undefined
+                    // อัปเดตข้อมูลเดิม (เก็บเจ้าของรายการไว้เสมอ และถ้าเปลี่ยนคน ชื่อในรายการเปลี่ยนตาม)
+                    next = transactions.map(t => t.id === editId ? {
+                        ...t, amount: val, type: transType,
+                        desc: isMemberType && description === autoDesc(t.type, t.memberId) ? autoDesc(transType, parseInt(selectedMember)) : description,
+                        memberId: needsMember ? parseInt(selectedMember) : t.memberId
                     } : t);
-                    setTransactions(updated);
-                    setEditId(null);
                 } else {
                     // สร้างรายการใหม่
                     const now = Date.now();
@@ -649,20 +704,25 @@
                     } else {
                         let data = { id: now, type: transType === 'expense' ? 'out' : transType, amount: val, timestamp: timeISO, desc: description };
                         if (transType === 'expense') data.desc = description || 'ใช้จ่ายทั่วไป';
-                        else if (['borrow', 'return', 'advance', 'reimburse'].includes(transType)) {
+                        else if (isMemberType) {
                             if (!selectedMember) return;
                             data.memberId = parseInt(selectedMember);
-                            data.desc = `${members.find(m => m.id === parseInt(selectedMember))?.name} ${
-                                transType === 'borrow' ? 'ยืมเงิน' : transType === 'return' ? 'คืนเงินยืม' : transType === 'advance' ? 'สำรองจ่าย' : 'เบิกเงินคืน'
-                            }`;
+                            data.desc = autoDesc(transType, data.memberId);
                         }
                         newTrans = [data];
                     }
                     // เรียงให้ของใหม่อยู่บนสุด
-                    setTransactions([...newTrans, ...transactions]); 
+                    next = [...newTrans, ...transactions];
                 }
-                // ล้างฟอร์ม
-                setAmount(''); setDescription(''); setSelectedMember(''); setView('dashboard');
+
+                // เตือนถ้ารายการนี้ทำให้กองกลางติดลบ (จ่าย/ยืมเกินเงินที่มีจริง)
+                const nextPot = calculateBalance(next).totalPot;
+                if (nextPot < -0.5 && nextPot < totalPot && !window.confirm(
+                    `กองกลางมีไม่พอ บันทึกแล้วจะติดลบ ${formatMoney(-nextPot)}\n\nถ้าส่วนที่เกินมีคนควักจ่ายเอง ให้บันทึกส่วนนั้นเป็น "ออกให้ก่อน" แทน\n\nยังจะบันทึกแบบนี้ไหม?`
+                )) return;
+
+                setTransactions(next);
+                closeForm();
             };
 
             const resetAll = () => {
@@ -694,11 +754,11 @@
                 }
             };
 
-            const calculateBalance = () => {
+            const calculateBalance = (list = transactions) => {
                 let totalPot = 0;
                 const memberStatus = {};
                 members.forEach(m => memberStatus[m.id] = 0);
-                transactions.forEach(t => {
+                list.forEach(t => {
                 const amt = Number(t.amount) || 0; 
                 if (t.type === 'in' || t.type === 'return') totalPot += amt;
                 if (t.type === 'out' || t.type === 'expense' || t.type === 'borrow' || t.type === 'reimburse') totalPot -= amt;
@@ -728,8 +788,8 @@
                         transType={transType} amount={amount} setAmount={setAmount} 
                         description={description} setDescription={setDescription} 
                         selectedMember={selectedMember} setSelectedMember={setSelectedMember} 
-                        members={members} handleTransaction={handleTransaction} 
-                        setView={setView} editId={editId}
+                        members={members} handleTransaction={handleTransaction}
+                        onClose={closeForm} editId={editId}
                     />
                 ) : (
                     <Dashboard 
